@@ -175,10 +175,10 @@ def make_pdf(df, mapping, class_label, max_mark, pass_mark, exam_title, school_n
 
         sign_data = [[
             Paragraph("CLASS TEACHER", small),
-            Paragraph(principal_name if principal_name else "PRINCIPAL", small)
+            Paragraph("PRINCIPAL", small)
         ], [
             Paragraph(teacher_name if teacher_name else "", small),
-            Paragraph("", small)
+            Paragraph(principal_name if principal_name else "PRINCIPAL", small)
         ]]
         sign_table = Table(sign_data, colWidths=[87*mm, 87*mm], rowHeights=[8*mm, 7*mm])
         sign_table.setStyle(TableStyle([
