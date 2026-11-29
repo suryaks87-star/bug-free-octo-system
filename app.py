@@ -24,8 +24,8 @@ st.set_page_config(
 st.title("Future Gate – Student Report Card Generator")
 
 st.info(
-    "Grades 3–5: Maximum 30 | Pass Mark 12\n\n"
-    "Grades 6–8: Maximum 25 | Pass Mark 10"
+    "Grades 3–5: Maximum 30 | Pass Mark 10\n\n"
+    "Grades 6–8: Maximum 25 | Pass Mark 8.5"
 )
 
 
@@ -43,7 +43,8 @@ uploaded = st.file_uploader(
 
 def make_pdf(
     df, mapping, class_label, max_mark, pass_mark,
-    exam_title, school_name, teacher_name, principal_name
+    exam_title, school_name, teacher_name, principal_name,
+    selected_grade
 ):
 
     buffer = io.BytesIO()
@@ -93,13 +94,20 @@ def make_pdf(
 
     story = []
 
+    # SUBJECTS ACCORDING TO GRADE
+
     subjects = [
         ("English", mapping["english"]),
         ("Second Language", mapping["language_marks"]),
         ("Mathematics", mapping["mathematics"]),
-        ("Science", mapping["science"]),
-        ("Indian Social Studies", mapping["social_studies"])
+        ("Science", mapping["science"])
     ]
+
+    # Grade 3 does not have Indian Social Studies
+    if selected_grade != 3:
+        subjects.append(
+            ("Indian Social Studies", mapping["social_studies"])
+        )
 
     logo_file = os.path.join(
         os.path.dirname(__file__),
@@ -123,7 +131,8 @@ def make_pdf(
             row.iloc[mapping["language_name"]]
         )
 
-        # Logo at left and examination heading at right
+        # Logo and examination heading
+
         logo_cell = ""
 
         if os.path.exists(logo_file):
@@ -157,6 +166,7 @@ def make_pdf(
         story.append(Spacer(1, 12 * mm))
 
         # Student details
+
         info_data = [
             [
                 Paragraph("<b>STUDENT NAME</b>", normal),
@@ -190,6 +200,7 @@ def make_pdf(
         story.append(Spacer(1, 10 * mm))
 
         # Marks table
+
         table_data = [[
             "SL.\nNO.",
             "SUBJECT",
@@ -249,7 +260,7 @@ def make_pdf(
                 29 * mm,
                 31 * mm
             ],
-            rowHeights=[13 * mm] * 6
+            rowHeights=[13 * mm] * len(table_data)
         )
 
         marks_table.setStyle(TableStyle([
@@ -276,6 +287,7 @@ def make_pdf(
         story.append(Spacer(1, 8 * mm))
 
         # Result calculation
+
         valid_marks = [
             mark for mark in obtained_values
             if mark is not None
@@ -350,7 +362,8 @@ def make_pdf(
         story.append(summary)
         story.append(Spacer(1, 25 * mm))
 
-        # SIGNATURE SECTION - AS REQUESTED
+        # SIGNATURE SECTION
+
         sign_data = [[
             Paragraph("CLASS TEACHER", small),
             Paragraph("PRINCIPAL", small)
@@ -384,6 +397,7 @@ def make_pdf(
         story.append(sign_table)
 
     # Footer
+
     def footer(canvas, doc):
         canvas.saveState()
 
@@ -441,6 +455,36 @@ if uploaded:
             for i, c in enumerate(columns)
         ]
 
+        # CLASS SELECTION FIRST
+
+        st.subheader("Class Selection")
+
+        selected_grade = st.selectbox(
+            "Select Class",
+            [3, 4, 5, 6, 7, 8],
+            index=1
+        )
+
+        division = st.text_input(
+            "Division",
+            placeholder="A"
+        )
+
+        class_label = (
+            f"{selected_grade}{division.strip().upper()}"
+            if division.strip()
+            else str(selected_grade)
+        )
+
+        # GRADE-WISE MAXIMUM AND PASSING MARKS
+
+        if selected_grade in [3, 4, 5]:
+            max_mark = 30
+            pass_mark = 10
+        else:
+            max_mark = 25
+            pass_mark = 8.5
+
         st.subheader("Select Excel Columns")
 
         def default_idx(terms, excluded=None):
@@ -459,7 +503,10 @@ if uploaded:
 
             return 0
 
-        student_default = default_idx(["student name", "name"])
+        student_default = default_idx(
+            ["student name", "name"]
+        )
+
         admission_default = default_idx(
             ["admission no", "admission", "fgs id"]
         )
@@ -471,21 +518,29 @@ if uploaded:
 
         lang_name_default = (
             lang_candidates[0]
-            if len(lang_candidates) >= 2 else
-            default_idx(["second language", "language"])
+            if len(lang_candidates) >= 2
+            else default_idx(["second language", "language"])
         )
 
         lang_marks_default = (
             lang_candidates[1]
-            if len(lang_candidates) >= 2 else
-            default_idx(["language marks", "second language"],
-                        [lang_name_default])
+            if len(lang_candidates) >= 2
+            else default_idx(
+                ["language marks", "second language"],
+                [lang_name_default]
+            )
         )
 
         english_default = default_idx(["english"])
         maths_default = default_idx(["mathematics", "maths"])
         science_default = default_idx(["science"])
-        social_default = default_idx(["indian social", "social studies"])
+
+        # Grade 3 does not need Social Studies column selection
+
+        if selected_grade != 3:
+            social_default = default_idx(
+                ["indian social", "social studies"]
+            )
 
         c1, c2, c3 = st.columns(3)
 
@@ -544,38 +599,16 @@ if uploaded:
                 format_func=lambda i: col_labels[i]
             )
 
-            social_col = st.selectbox(
-                "Indian Social Studies Marks",
-                range(len(columns)),
-                index=social_default,
-                format_func=lambda i: col_labels[i]
-            )
+            if selected_grade != 3:
 
-        st.subheader("Class Selection")
+                social_col = st.selectbox(
+                    "Indian Social Studies Marks",
+                    range(len(columns)),
+                    index=social_default,
+                    format_func=lambda i: col_labels[i]
+                )
 
-        selected_grade = st.selectbox(
-            "Select Class",
-            [3, 4, 5, 6, 7, 8],
-            index=1
-        )
-
-        division = st.text_input(
-            "Division",
-            placeholder="A"
-        )
-
-        class_label = (
-            f"{selected_grade}{division.strip().upper()}"
-            if division.strip()
-            else str(selected_grade)
-        )
-
-        if selected_grade in [3, 4, 5]:
-            max_mark = 30
-            pass_mark = 12
-        else:
-            max_mark = 25
-            pass_mark = 10
+        # EXAMINATION DETAILS
 
         st.subheader("Examination Details")
 
@@ -599,6 +632,8 @@ if uploaded:
             value="MOHAMMED AMEEN"
         )
 
+        # COLUMN MAPPING
+
         mapping = {
             "student_name": student_col,
             "admission": admission_col,
@@ -606,13 +641,17 @@ if uploaded:
             "language_marks": language_marks_col,
             "english": english_col,
             "mathematics": maths_col,
-            "science": science_col,
-            "social_studies": social_col
+            "science": science_col
         }
+
+        if selected_grade != 3:
+            mapping["social_studies"] = social_col
 
         valid_df = raw_df[
             raw_df.iloc[:, student_col].notna()
         ].copy()
+
+        # CLASS ANALYSIS
 
         st.subheader("Automatic Class Analysis")
 
@@ -642,13 +681,17 @@ if uploaded:
             "Students with missing marks will be labelled INCOMPLETE."
         )
 
+        # MARKS COLUMN VALIDATION
+
         marks_cols = [
             english_col,
             language_marks_col,
             maths_col,
-            science_col,
-            social_col
+            science_col
         ]
+
+        if selected_grade != 3:
+            marks_cols.append(social_col)
 
         issues = []
 
@@ -674,13 +717,30 @@ if uploaded:
         for issue in issues:
             st.warning(issue)
 
+        # GENERATE REPORT CARDS
+
         if st.button(
             "GENERATE ALL STUDENT REPORT CARDS",
             type="primary",
             disabled=bool(issues)
         ):
 
-            if len(set(mapping.values())) != len(mapping):
+            required_columns = [
+                mapping["student_name"],
+                mapping["admission"],
+                mapping["language_name"],
+                mapping["language_marks"],
+                mapping["english"],
+                mapping["mathematics"],
+                mapping["science"]
+            ]
+
+            if selected_grade != 3:
+                required_columns.append(
+                    mapping["social_studies"]
+                )
+
+            if len(set(required_columns)) != len(required_columns):
 
                 st.error(
                     "Please select the correct separate Excel columns."
@@ -697,7 +757,8 @@ if uploaded:
                     exam_title,
                     school_name,
                     teacher_name,
-                    principal_name
+                    principal_name,
+                    selected_grade
                 )
 
                 filename = re.sub(
@@ -728,26 +789,9 @@ else:
 
     st.markdown("### Upload Instructions")
 
-    st.write(
-        "1. Upload the class Excel file."
-    )
-
-    st.write(
-        "2. Select the worksheet."
-    )
-
-    st.write(
-        "3. Confirm the Excel columns."
-    )
-
-    st.write(
-        "4. Select Grade 3 to Grade 8 and division."
-    )
-
-    st.write(
-        "5. Enter examination and signature details."
-    )
-
-    st.write(
-        "6. Generate and download all report cards."
-    )
+    st.write("1. Upload the class Excel file.")
+    st.write("2. Select the worksheet.")
+    st.write("3. Select the class and division.")
+    st.write("4. Confirm the Excel columns.")
+    st.write("5. Enter examination and signature details.")
+    st.write("6. Generate and download all report cards.")
