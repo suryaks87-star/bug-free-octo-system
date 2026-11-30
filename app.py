@@ -24,8 +24,7 @@ st.set_page_config(
 st.title("Future Gate – Student Report Card Generator")
 
 st.info(
-    "Grades 3–5: Maximum 30 | Pass Mark 10\n\n"
-    "Grades 6–8: Maximum 25 | Pass Mark 8.5"
+    "All Grades (3–8): Maximum 50 | Pass Mark 17"
 )
 
 
@@ -60,15 +59,6 @@ def make_pdf(
 
     styles = getSampleStyleSheet()
 
-    title_style = ParagraphStyle(
-        "ReportTitle",
-        parent=styles["Title"],
-        fontName="Helvetica-Bold",
-        fontSize=14,
-        leading=18,
-        alignment=1
-    )
-
     subtitle_style = ParagraphStyle(
         "SubTitle",
         parent=styles["Normal"],
@@ -94,7 +84,7 @@ def make_pdf(
 
     story = []
 
-    # SUBJECTS ACCORDING TO GRADE
+    # GRADE-WISE SUBJECTS
 
     subjects = [
         ("English", mapping["english"]),
@@ -103,7 +93,8 @@ def make_pdf(
         ("Science", mapping["science"])
     ]
 
-    # Grade 3 does not have Indian Social Studies
+    # Indian Social Studies only for Grades 4–8
+
     if selected_grade != 3:
         subjects.append(
             ("Indian Social Studies", mapping["social_studies"])
@@ -131,7 +122,7 @@ def make_pdf(
             row.iloc[mapping["language_name"]]
         )
 
-        # Logo and examination heading
+        # LOGO AND EXAMINATION HEADING
 
         logo_cell = ""
 
@@ -165,7 +156,7 @@ def make_pdf(
         story.append(header_table)
         story.append(Spacer(1, 12 * mm))
 
-        # Student details
+        # STUDENT DETAILS
 
         info_data = [
             [
@@ -199,7 +190,7 @@ def make_pdf(
         story.append(info_table)
         story.append(Spacer(1, 10 * mm))
 
-        # Marks table
+        # MARKS TABLE
 
         table_data = [[
             "SL.\nNO.",
@@ -286,7 +277,7 @@ def make_pdf(
         story.append(marks_table)
         story.append(Spacer(1, 8 * mm))
 
-        # Result calculation
+        # RESULT CALCULATION
 
         valid_marks = [
             mark for mark in obtained_values
@@ -396,7 +387,7 @@ def make_pdf(
 
         story.append(sign_table)
 
-    # Footer
+    # FOOTER
 
     def footer(canvas, doc):
         canvas.saveState()
@@ -455,7 +446,7 @@ if uploaded:
             for i, c in enumerate(columns)
         ]
 
-        # CLASS SELECTION FIRST
+        # CLASS SELECTION
 
         st.subheader("Class Selection")
 
@@ -476,14 +467,12 @@ if uploaded:
             else str(selected_grade)
         )
 
-        # GRADE-WISE MAXIMUM AND PASSING MARKS
+        # SAME MARKING SYSTEM FOR ALL GRADES
 
-        if selected_grade in [3, 4, 5]:
-            max_mark = 30
-            pass_mark = 10
-        else:
-            max_mark = 25
-            pass_mark = 8.5
+        max_mark = 50
+        pass_mark = 17
+
+        # COLUMN DETECTION
 
         st.subheader("Select Excel Columns")
 
@@ -534,8 +523,6 @@ if uploaded:
         english_default = default_idx(["english"])
         maths_default = default_idx(["mathematics", "maths"])
         science_default = default_idx(["science"])
-
-        # Grade 3 does not need Social Studies column selection
 
         if selected_grade != 3:
             social_default = default_idx(
@@ -598,6 +585,8 @@ if uploaded:
                 index=science_default,
                 format_func=lambda i: col_labels[i]
             )
+
+            # NO SOCIAL STUDIES SELECTOR FOR GRADE 3
 
             if selected_grade != 3:
 
@@ -681,7 +670,7 @@ if uploaded:
             "Students with missing marks will be labelled INCOMPLETE."
         )
 
-        # MARKS COLUMN VALIDATION
+        # MARKS VALIDATION
 
         marks_cols = [
             english_col,
