@@ -211,8 +211,8 @@ def create_student_pdf_page(story, student, class_name, teacher_name,
     if logo_bytes:
         try:
             logo = RLImage(
-                io.BytesIO(logo_bytes), width=25 * mm,
-                height=20 * mm, kind="proportional"
+                io.BytesIO(logo_bytes), width=35 * mm,
+                height=28 * mm, kind="proportional"
             )
         except Exception:
             logo = ""
@@ -224,7 +224,7 @@ def create_student_pdf_page(story, student, class_name, teacher_name,
             title_style
         ),
     ]
-    header = Table([[logo, heading]], colWidths=[31 * mm, 145 * mm])
+    header = Table([[logo, heading]], colWidths=[40 * mm, 136 * mm])
     header.setStyle(TableStyle([
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
         ("ALIGN", (1, 0), (1, 0), "CENTER"),
@@ -447,14 +447,41 @@ if marks_file is not None and teacher_file is not None:
         if not class_sheets:
             st.error("No class worksheets named like 3A, 4A, 5B, etc. were found.")
         else:
-            # Logo is already stored in the GitHub repository beside app.py.
-            logo_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "future_gate_logo.PNG")
-            if os.path.exists(logo_path):
+            # Load the logo already stored in the GitHub repository beside app.py.
+            # Match the filename without being sensitive to PNG/JPG extension case.
+            app_folder = os.path.dirname(os.path.abspath(__file__))
+            logo_candidates = {
+                "future_gate_logo.png",
+                "future_gate_logo.jpg",
+                "future_gate_logo.jpeg",
+            }
+            logo_path = None
+            try:
+                for folder, subfolders, filenames in os.walk(app_folder):
+                    # Skip repository/system folders that cannot contain the app asset.
+                    subfolders[:] = [
+                        name for name in subfolders
+                        if name not in {".git", "__pycache__", ".streamlit"}
+                    ]
+                    for filename in filenames:
+                        if filename.strip().lower() in logo_candidates:
+                            logo_path = os.path.join(folder, filename)
+                            break
+                    if logo_path:
+                        break
+            except OSError:
+                logo_path = None
+
+            if logo_path and os.path.isfile(logo_path):
                 with open(logo_path, "rb") as logo_image:
                     logo_bytes = logo_image.read()
+                st.success(f"School logo loaded: {os.path.basename(logo_path)}")
             else:
                 logo_bytes = None
-                st.warning("Logo file not found. Check that future_gate_logo.PNG is in the same GitHub folder as app.py.")
+                st.error(
+                    "Logo not found. Please check that future_gate_logo.PNG "
+                    "is uploaded in the GitHub repository, preferably beside app.py."
+                )
 
             st.success(
                 f"Found {len(class_sheets)} class sheet(s): "
