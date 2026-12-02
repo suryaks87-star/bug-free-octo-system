@@ -453,11 +453,9 @@ def create_student_pdf_page(
     # Grades 4-8: keep previous position
     # --------------------------------------------------------
 
-    if class_grade(class_name) == 3:
-        story.append(Spacer(1, 22 * mm))
-    else:
-        story.append(Spacer(1, 7 * mm))
-
+   
+    # Move footer 3 cm lower for ALL grades
+    story.append(Spacer(1, 30 * mm))
     story.append(Paragraph(
         "FUTURE GATE INDIAN SCHOOL | PERIODIC TEST 2 (2026-2027) | STATEMENT OF MARKS",
         footer_style
