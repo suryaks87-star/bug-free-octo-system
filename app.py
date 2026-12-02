@@ -1,786 +1,513 @@
-
 import io
-import os
 import re
+from datetime import date
 
 import pandas as pd
 import streamlit as st
-
 from reportlab.lib import colors
+from reportlab.lib.enums import TA_CENTER, TA_LEFT
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.platypus import (
-    SimpleDocTemplate, Paragraph, Spacer, Table,
-    TableStyle, PageBreak, Image
+    SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle,
+    Image as RLImage, PageBreak, KeepTogether
 )
 
+# ------------------------------------------------------------
+# Future Gate - Student Report Card Generator
+#
+# Excel format expected:
+#   - Student workbook: one worksheet per class (3A, 4A, ...)
+#   - Student data starts on Excel row 3 (row index 3)
+#   - Student details: A = SI No, B = Admission No,
+#                      C = Student Name, D = Second Language
+#   - Grade 3 totals: M:P (English, Second Language, Mathematics, Science)
+#   - Grades 4-8 totals: O:S (English, Second Language, Mathematics,
+#                          Science, Indian Social Studies)
+#   - Teacher.xlsx: first column = class, second column = teacher name.
+#     It may have no header row (as in the supplied Teacher.xlsx).
+# ------------------------------------------------------------
+
 st.set_page_config(
-    page_title="Future Gate Report Card Generator",
-    page_icon="📄",
+    page_title="Future Gate - Student Report Card Generator",
+    page_icon="📘",
     layout="wide"
 )
 
-st.title("Future Gate – Student Report Card Generator")
+SUBJECTS_G3 = [
+    ("English", 12),             # Excel column M
+    ("Second Language", 13),     # Excel column N
+    ("Mathematics", 14),         # Excel column O
+    ("Science", 15),             # Excel column P
+]
+SUBJECTS_G4_8 = [
+    ("English", 14),                 # Excel column O
+    ("Second Language", 15),         # Excel column P
+    ("Mathematics", 16),             # Excel column Q
+    ("Science", 17),                 # Excel column R
+    ("Indian Social Studies", 18),   # Excel column S
+]
 
-st.info(
-    "All Grades (3–8): Maximum 50 | Pass Mark 17"
-)
+PASS_MARK = 17
+MAX_MARK = 50
 
 
-def clean_name(value):
-    if pd.isna(value):
+def clean_text(value):
+    if value is None:
         return ""
-    return re.sub(r"\s+", " ", str(value)).strip()
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return str(value).strip()
 
 
-uploaded = st.file_uploader(
-    "Upload Class Excel File",
-    type=["xlsx", "xls"]
-)
+def class_grade(class_name):
+    match = re.match(r"\s*(\d+)", str(class_name))
+    return int(match.group(1)) if match else None
 
 
-def make_pdf(
-    df, mapping, class_label, max_mark, pass_mark,
-    exam_title, school_name, teacher_name, principal_name,
-    selected_grade
-):
+def normalise_class(value):
+    return clean_text(value).replace(" ", "").upper()
 
-    buffer = io.BytesIO()
 
-    doc = SimpleDocTemplate(
-        buffer,
-        pagesize=A4,
-        rightMargin=18 * mm,
-        leftMargin=18 * mm,
-        topMargin=15 * mm,
-        bottomMargin=17 * mm
+def load_teacher_map(uploaded_file):
+    """Read Teacher.xlsx. Supports the supplied two-column, no-header format."""
+    teacher_map = {}
+    if uploaded_file is None:
+        return teacher_map
+
+    uploaded_file.seek(0)
+    raw = pd.read_excel(uploaded_file, header=None, dtype=object)
+
+    for _, row in raw.iterrows():
+        if len(row) < 2:
+            continue
+        class_name = normalise_class(row.iloc[0])
+        teacher_name = clean_text(row.iloc[1])
+        if not class_name or not teacher_name:
+            continue
+        # Ignore a possible header row.
+        if class_name in {"CLASS", "SECTION"} and teacher_name.upper() in {
+            "TEACHER", "TEACHER NAME", "CLASS TEACHER"
+        }:
+            continue
+        teacher_map[class_name] = teacher_name
+
+    return teacher_map
+
+
+def cell_value(row, zero_based_col):
+    try:
+        return row.iloc[zero_based_col]
+    except Exception:
+        return None
+
+
+def numeric_mark(value):
+    """Return a numeric mark, or None for AB/blank/non-numeric entries."""
+    if value is None:
+        return None
+    if isinstance(value, str):
+        value = value.strip()
+        if not value or value.upper() in {"AB", "A", "-", "NA", "N/A"}:
+            return None
+        value = value.replace(",", "")
+    try:
+        number = float(value)
+        return int(number) if number.is_integer() else number
+    except (TypeError, ValueError):
+        return None
+
+
+def display_mark(value):
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return "—"
+    if isinstance(value, str) and value.strip().upper() in {"AB", "A"}:
+        return value.strip().upper()
+    mark = numeric_mark(value)
+    if mark is not None:
+        return str(mark)
+    return clean_text(value) or "—"
+
+
+def read_class_students(excel_bytes, sheet_name):
+    """Read a class sheet. Data begins on Excel row 3."""
+    df = pd.read_excel(
+        io.BytesIO(excel_bytes),
+        sheet_name=sheet_name,
+        header=None,
+        skiprows=2,
+        dtype=object
     )
 
+    grade = class_grade(sheet_name)
+    subject_columns = SUBJECTS_G3 if grade == 3 else SUBJECTS_G4_8
+
+    students = []
+    for _, row in df.iterrows():
+        si_no = clean_text(cell_value(row, 0))
+        admission_no = clean_text(cell_value(row, 1))
+        student_name = clean_text(cell_value(row, 2))
+        second_language = clean_text(cell_value(row, 3))
+
+        # Ignore blank rows and repeated headings.
+        if not student_name or student_name.lower() in {"student name", "name of student"}:
+            continue
+
+        marks = []
+        for subject, col in subject_columns:
+            raw_mark = cell_value(row, col)
+            marks.append((subject, raw_mark))
+
+        students.append({
+            "si_no": si_no,
+            "admission_no": admission_no,
+            "student_name": student_name,
+            "second_language": second_language,
+            "marks": marks,
+        })
+
+    return students, subject_columns
+
+
+def make_logo(uploaded_logo):
+    if uploaded_logo is None:
+        return None
+    try:
+        uploaded_logo.seek(0)
+        return RLImage(uploaded_logo, width=27 * mm, height=20 * mm, kind="proportional")
+    except Exception:
+        return None
+
+
+def create_student_pdf_page(story, student, class_name, teacher_name,
+                            principal_name, exam_title, logo_bytes=None):
     styles = getSampleStyleSheet()
-
+    title_style = ParagraphStyle(
+        "ReportTitle", parent=styles["Title"], fontName="Helvetica-Bold",
+        fontSize=16, leading=19, alignment=TA_CENTER, spaceAfter=3
+    )
     subtitle_style = ParagraphStyle(
-        "SubTitle",
-        parent=styles["Normal"],
-        fontName="Helvetica-Bold",
-        fontSize=12,
-        leading=16,
-        alignment=1
+        "Subtitle", parent=styles["Normal"], fontName="Helvetica-Bold",
+        fontSize=11, leading=14, alignment=TA_CENTER
     )
-
     normal = ParagraphStyle(
-        "Info",
-        parent=styles["Normal"],
-        fontSize=9,
-        leading=13
+        "SmallNormal", parent=styles["Normal"], fontName="Helvetica",
+        fontSize=9, leading=12
+    )
+    section = ParagraphStyle(
+        "Section", parent=styles["Normal"], fontName="Helvetica-Bold",
+        fontSize=10, leading=13
     )
 
-    small = ParagraphStyle(
-        "Small",
-        parent=styles["Normal"],
-        fontSize=8,
-        leading=11
-    )
+    # Header: optional logo on the left, title centered.
+    logo = None
+    if logo_bytes:
+        try:
+            logo = RLImage(io.BytesIO(logo_bytes), width=25 * mm,
+                           height=19 * mm, kind="proportional")
+        except Exception:
+            logo = ""
 
-    story = []
+    heading = [
+        Paragraph("FUTURE GATE", title_style),
+        Paragraph(exam_title, subtitle_style),
+        Paragraph("STUDENT REPORT CARD", subtitle_style),
+    ]
+    header_data = [[logo or "", heading]]
+    header = Table(header_data, colWidths=[31 * mm, 145 * mm])
+    header.setStyle(TableStyle([
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("ALIGN", (1, 0), (1, 0), "CENTER"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 2),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 2),
+        ("TOPPADDING", (0, 0), (-1, -1), 2),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+    ]))
+    story.append(header)
+    story.append(Spacer(1, 7 * mm))
 
-    # GRADE-WISE SUBJECTS
+    student_info = [
+        [Paragraph("<b>Class</b>", normal), Paragraph(clean_text(class_name), normal),
+         Paragraph("<b>SI No.</b>", normal), Paragraph(student["si_no"], normal)],
+        [Paragraph("<b>Student Name</b>", normal),
+         Paragraph(student["student_name"], normal),
+         Paragraph("<b>Admission No.</b>", normal),
+         Paragraph(student["admission_no"], normal)],
+        [Paragraph("<b>Second Language</b>", normal),
+         Paragraph(student["second_language"], normal),
+         Paragraph("<b>Class Teacher</b>", normal),
+         Paragraph(teacher_name or "—", normal)],
+    ]
+    info_table = Table(student_info, colWidths=[31*mm, 61*mm, 31*mm, 53*mm])
+    info_table.setStyle(TableStyle([
+        ("GRID", (0, 0), (-1, -1), 0.5, colors.black),
+        ("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#EAF0F7")),
+        ("BACKGROUND", (2, 0), (2, -1), colors.HexColor("#EAF0F7")),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 6),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+        ("TOPPADDING", (0, 0), (-1, -1), 7),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
+    ]))
+    story.append(info_table)
+    story.append(Spacer(1, 8 * mm))
 
-    subjects = [
-        ("English", mapping["english"]),
-        ("Second Language", mapping["language_marks"]),
-        ("Mathematics", mapping["mathematics"]),
-        ("Science", mapping["science"])
+    marks_data = [
+        [Paragraph("<b>SUBJECT</b>", normal),
+         Paragraph("<b>MARKS OBTAINED</b>", normal),
+         Paragraph("<b>MAXIMUM MARKS</b>", normal),
+         Paragraph("<b>RESULT</b>", normal)]
     ]
 
-    # Indian Social Studies only for Grades 4–8
+    total_obtained = 0.0
+    all_numeric = True
+    any_subject = False
 
-    if selected_grade != 3:
-        subjects.append(
-            ("Indian Social Studies", mapping["social_studies"])
-        )
-
-    logo_file = os.path.join(
-        os.path.dirname(__file__),
-        "future_gate_logo.png"
-    )
-
-    for row_num, (_, row) in enumerate(df.iterrows()):
-
-        if row_num > 0:
-            story.append(PageBreak())
-
-        student = clean_name(
-            row.iloc[mapping["student_name"]]
-        )
-
-        admission = clean_name(
-            row.iloc[mapping["admission"]]
-        )
-
-        language = clean_name(
-            row.iloc[mapping["language_name"]]
-        )
-
-        # LOGO AND EXAMINATION HEADING
-
-        logo_cell = ""
-
-        if os.path.exists(logo_file):
-            logo_cell = Image(
-                logo_file,
-                width=42 * mm,
-                height=28 * mm,
-                kind="proportional"
-            )
-
-        heading = Paragraph(
-            f"{exam_title.upper()}<br/>STATEMENT OF MARKS",
-            subtitle_style
-        )
-
-        header_table = Table(
-            [[logo_cell, heading]],
-            colWidths=[52 * mm, 122 * mm],
-            rowHeights=[30 * mm]
-        )
-
-        header_table.setStyle(TableStyle([
-            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-            ("ALIGN", (0, 0), (0, 0), "LEFT"),
-            ("ALIGN", (1, 0), (1, 0), "CENTER"),
-            ("LEFTPADDING", (0, 0), (-1, -1), 0),
-            ("RIGHTPADDING", (0, 0), (-1, -1), 0),
-        ]))
-
-        story.append(header_table)
-        story.append(Spacer(1, 12 * mm))
-
-        # STUDENT DETAILS
-
-        info_data = [
-            [
-                Paragraph("<b>STUDENT NAME</b>", normal),
-                ":",
-                Paragraph(student, normal)
-            ],
-            [
-                Paragraph("<b>FGS ID</b>", normal),
-                ":",
-                Paragraph(admission, normal)
-            ],
-            [
-                Paragraph("<b>GRADE &amp; DIVISION</b>", normal),
-                ":",
-                Paragraph(class_label, normal)
-            ]
-        ]
-
-        info_table = Table(
-            info_data,
-            colWidths=[53 * mm, 5 * mm, 105 * mm],
-            rowHeights=[8 * mm] * 3
-        )
-
-        info_table.setStyle(TableStyle([
-            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-            ("LEFTPADDING", (0, 0), (-1, -1), 2),
-        ]))
-
-        story.append(info_table)
-        story.append(Spacer(1, 10 * mm))
-
-        # MARKS TABLE
-
-        table_data = [[
-            "SL.\nNO.",
-            "SUBJECT",
-            "MARKS\nOBTAINED",
-            "MAXIMUM\nMARKS",
-            "MINIMUM\nPASS MARK"
-        ]]
-
-        obtained_values = []
-
-        for i, (subject, col_idx) in enumerate(subjects, start=1):
-
-            if subject == "Second Language":
-                display_subject = (
-                    language.upper()
-                    if language else "SECOND LANGUAGE"
-                )
-            else:
-                display_subject = subject.upper()
-
-            raw_mark = row.iloc[col_idx]
-
-            if pd.isna(raw_mark) or clean_name(raw_mark) == "":
-                mark_text = ""
-                obtained_values.append(None)
-
-            else:
-                try:
-                    mark = float(raw_mark)
-
-                    mark_text = (
-                        str(int(mark))
-                        if mark.is_integer()
-                        else str(mark)
-                    )
-
-                    obtained_values.append(mark)
-
-                except (ValueError, TypeError):
-                    mark_text = clean_name(raw_mark)
-                    obtained_values.append(None)
-
-            table_data.append([
-                str(i),
-                display_subject,
-                mark_text,
-                str(max_mark),
-                str(pass_mark)
-            ])
-
-        marks_table = Table(
-            table_data,
-            colWidths=[
-                16 * mm,
-                69 * mm,
-                29 * mm,
-                29 * mm,
-                31 * mm
-            ],
-            rowHeights=[13 * mm] * len(table_data)
-        )
-
-        marks_table.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, 0),
-             colors.HexColor("#E8EDF3")),
-
-            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-            ("FONTNAME", (0, 1), (-1, -1), "Helvetica"),
-
-            ("FONTSIZE", (0, 0), (-1, -1), 8.5),
-
-            ("ALIGN", (0, 0), (0, -1), "CENTER"),
-            ("ALIGN", (2, 0), (-1, -1), "CENTER"),
-
-            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-
-            ("GRID", (0, 0), (-1, -1),
-             0.7, colors.HexColor("#596579")),
-
-            ("LEFTPADDING", (1, 0), (1, -1), 7),
-        ]))
-
-        story.append(marks_table)
-        story.append(Spacer(1, 8 * mm))
-
-        # RESULT CALCULATION
-
-        valid_marks = [
-            mark for mark in obtained_values
-            if mark is not None
-        ]
-
-        total_obtained = sum(valid_marks)
-        total_max = len(subjects) * max_mark
-
-        percentage = (
-            total_obtained / total_max * 100
-            if total_max else 0
-        )
-
-        all_subjects_present = (
-            len(valid_marks) == len(subjects)
-        )
-
-        all_passed = (
-            all(mark >= pass_mark for mark in valid_marks)
-            if valid_marks else False
-        )
-
-        if not all_subjects_present:
-            result = "INCOMPLETE - MARKS NOT ENTERED"
+    for subject, raw_mark in student["marks"]:
+        mark = numeric_mark(raw_mark)
+        if mark is None:
+            all_numeric = False
+            result = "AB" if clean_text(raw_mark).upper() in {"AB", "A"} else "—"
+            shown = display_mark(raw_mark)
         else:
-            result = "PASS" if all_passed else "FAIL"
+            any_subject = True
+            total_obtained += float(mark)
+            result = "PASS" if mark >= PASS_MARK else "NEEDS IMPROVEMENT"
+            shown = display_mark(raw_mark)
 
-        summary_data = [
-            [
-                "TOTAL MARKS",
-                f"{total_obtained:g} / {total_max:g}",
-                "PERCENTAGE",
-                f"{percentage:.2f}%"
-            ],
-            [
-                "OVERALL RESULT",
-                result,
-                "",
-                ""
-            ]
-        ]
+        marks_data.append([
+            Paragraph(subject, normal),
+            Paragraph(shown, normal),
+            Paragraph(str(MAX_MARK), normal),
+            Paragraph(result, normal),
+        ])
 
-        summary = Table(
-            summary_data,
-            colWidths=[35 * mm, 45 * mm, 35 * mm, 59 * mm],
-            rowHeights=[10 * mm, 10 * mm]
-        )
+    marks_table = Table(marks_data, colWidths=[75*mm, 32*mm, 32*mm, 37*mm])
+    marks_table.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#DCE6F1")),
+        ("GRID", (0, 0), (-1, -1), 0.6, colors.black),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("ALIGN", (1, 0), (-1, -1), "CENTER"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 7),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 7),
+        ("TOPPADDING", (0, 0), (-1, -1), 8),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
+        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+    ]))
+    story.append(marks_table)
+    story.append(Spacer(1, 5 * mm))
 
-        summary.setStyle(TableStyle([
-            ("GRID", (0, 0), (-1, -1),
-             0.6, colors.HexColor("#596579")),
+    subject_count = len(student["marks"])
+    total_max = subject_count * MAX_MARK
+    total_display = display_mark(total_obtained) if any_subject else "—"
+    percentage = (total_obtained / total_max * 100) if total_max else 0
 
-            ("BACKGROUND", (0, 0), (0, -1),
-             colors.HexColor("#F1F3F5")),
+    summary_data = [
+        [Paragraph("<b>Total Marks</b>", normal),
+         Paragraph(f"{total_display} / {total_max}", normal),
+         Paragraph("<b>Percentage</b>", normal),
+         Paragraph(f"{percentage:.1f}%" if any_subject else "—", normal)],
+    ]
+    summary = Table(summary_data, colWidths=[31*mm, 61*mm, 31*mm, 53*mm])
+    summary.setStyle(TableStyle([
+        ("GRID", (0, 0), (-1, -1), 0.5, colors.black),
+        ("BACKGROUND", (0, 0), (0, 0), colors.HexColor("#EAF0F7")),
+        ("BACKGROUND", (2, 0), (2, 0), colors.HexColor("#EAF0F7")),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 6),
+        ("TOPPADDING", (0, 0), (-1, -1), 8),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
+    ]))
+    story.append(summary)
+    story.append(Spacer(1, 5 * mm))
 
-            ("BACKGROUND", (2, 0), (2, 0),
-             colors.HexColor("#F1F3F5")),
+    if any_subject and all_numeric:
+        overall_result = "PASS" if all(
+            numeric_mark(mark) is not None and numeric_mark(mark) >= PASS_MARK
+            for _, mark in student["marks"]
+        ) else "NEEDS IMPROVEMENT"
+    else:
+        overall_result = "MARKS INCOMPLETE"
+    story.append(Paragraph(f"<b>Overall Result:</b> {overall_result}", section))
+    story.append(Spacer(1, 25 * mm))
 
-            ("FONTNAME", (0, 0), (0, -1), "Helvetica-Bold"),
-            ("FONTNAME", (2, 0), (2, 0), "Helvetica-Bold"),
-            ("FONTNAME", (1, 1), (1, 1), "Helvetica-Bold"),
+    signature_data = [
+        ["", ""],
+        [Paragraph("<b>CLASS TEACHER</b>", normal),
+         Paragraph("<b>PRINCIPAL</b>", normal)],
+        [Paragraph(teacher_name or "", normal),
+         Paragraph(principal_name or "PRINCIPAL", normal)],
+    ]
+    signatures = Table(signature_data, colWidths=[88*mm, 88*mm], rowHeights=[8*mm, 6*mm, 6*mm])
+    signatures.setStyle(TableStyle([
+        ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+        ("VALIGN", (0, 0), (-1, -1), "BOTTOM"),
+        ("LINEABOVE", (0, 1), (0, 1), 0.7, colors.black),
+        ("LINEABOVE", (1, 1), (1, 1), 0.7, colors.black),
+    ]))
+    story.append(signatures)
+    story.append(Spacer(1, 5 * mm))
+    story.append(Paragraph(
+        "Future Gate | Student Report Card",
+        ParagraphStyle("Footer", parent=normal, alignment=TA_CENTER,
+                       textColor=colors.grey, fontSize=8)
+    ))
 
-            ("FONTSIZE", (0, 0), (-1, -1), 8.5),
 
-            ("SPAN", (1, 1), (3, 1)),
-
-            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-
-            ("LEFTPADDING", (0, 0), (-1, -1), 6),
-        ]))
-
-        story.append(summary)
-        story.append(Spacer(1, 25 * mm))
-
-        # SIGNATURE SECTION
-
-        sign_data = [[
-            Paragraph("CLASS TEACHER", small),
-            Paragraph("PRINCIPAL", small)
-        ], [
-            Paragraph(
-                teacher_name if teacher_name else "",
-                small
-            ),
-            Paragraph(
-                principal_name if principal_name else "PRINCIPAL",
-                small
-            )
-        ]]
-
-        sign_table = Table(
-            sign_data,
-            colWidths=[87 * mm, 87 * mm],
-            rowHeights=[8 * mm, 7 * mm]
-        )
-
-        sign_table.setStyle(TableStyle([
-            ("LINEABOVE", (0, 0), (0, 0), 0.6, colors.black),
-            ("LINEABOVE", (1, 0), (1, 0), 0.6, colors.black),
-
-            ("ALIGN", (0, 0), (-1, -1), "CENTER"),
-            ("VALIGN", (0, 0), (-1, -1), "BOTTOM"),
-
-            ("FONTSIZE", (0, 0), (-1, -1), 8),
-        ]))
-
-        story.append(sign_table)
-
-    # FOOTER
-
-    def footer(canvas, doc):
-        canvas.saveState()
-
-        canvas.setFont("Helvetica", 7)
-        canvas.setFillColor(colors.HexColor("#555555"))
-
-        canvas.drawCentredString(
-            A4[0] / 2,
-            8 * mm,
-            f"{school_name} | {exam_title} | STATEMENT OF MARKS"
-        )
-
-        canvas.restoreState()
-
-    doc.build(
-        story,
-        onFirstPage=footer,
-        onLaterPages=footer
+def generate_class_pdf(class_name, students, teacher_name, principal_name,
+                       exam_title, logo_bytes):
+    buffer = io.BytesIO()
+    doc = SimpleDocTemplate(
+        buffer, pagesize=A4,
+        rightMargin=17*mm, leftMargin=17*mm,
+        topMargin=14*mm, bottomMargin=14*mm,
+        title=f"{class_name} Report Cards"
     )
-
+    story = []
+    for index, student in enumerate(students):
+        create_student_pdf_page(
+            story, student, class_name, teacher_name,
+            principal_name, exam_title, logo_bytes
+        )
+        if index != len(students) - 1:
+            story.append(PageBreak())
+    doc.build(story)
     buffer.seek(0)
-
     return buffer.getvalue()
 
 
-# EXCEL UPLOAD AND ANALYSIS
+# --------------------------- UI ----------------------------
 
-if uploaded:
+st.title("Future Gate – Student Report Card Generator")
+st.caption("Upload the student marks workbook and Teacher.xlsx. The app creates one PDF per class.")
 
+with st.sidebar:
+    st.header("Report Card Settings")
+    exam_title = st.text_input("Examination / Term Title", value="TERM REPORT")
+    principal_name = st.text_input("Principal Name", value="PRINCIPAL")
+    logo_file = st.file_uploader(
+        "Upload Future Gate Logo (optional)",
+        type=["png", "jpg", "jpeg"],
+        key="logo_upload"
+    )
+
+left, right = st.columns(2)
+with left:
+    marks_file = st.file_uploader(
+        "1. Upload Student Marks Excel",
+        type=["xlsx", "xls"],
+        key="marks_upload"
+    )
+with right:
+    teacher_file = st.file_uploader(
+        "2. Upload Teacher.xlsx",
+        type=["xlsx", "xls"],
+        key="teacher_upload"
+    )
+
+st.info(
+    "Expected format: student data starts on row 3. Grade 3 totals are in M:P; "
+    "Grades 4–8 totals are in O:S. Teacher.xlsx uses column 1 for class and "
+    "column 2 for teacher name."
+)
+
+if marks_file is not None and teacher_file is not None:
     try:
+        marks_bytes = marks_file.getvalue()
+        teacher_map = load_teacher_map(teacher_file)
 
-        xls = pd.ExcelFile(uploaded)
-
-        sheet = st.selectbox(
-            "Select Worksheet",
-            xls.sheet_names
-        )
-
-        raw_df = pd.read_excel(
-            xls,
-            sheet_name=sheet
-        )
-
-        st.subheader("Excel Preview")
-
-        st.dataframe(
-            raw_df.head(10),
-            use_container_width=True
-        )
-
-        columns = list(raw_df.columns)
-
-        col_labels = [
-            f"{i + 1}. {clean_name(c)}"
-            for i, c in enumerate(columns)
+        excel = pd.ExcelFile(io.BytesIO(marks_bytes))
+        class_sheets = [
+            sheet for sheet in excel.sheet_names
+            if class_grade(sheet) in range(3, 9)
         ]
 
-        # CLASS SELECTION
+        if not class_sheets:
+            st.error("No class worksheets named like 3A, 4A, 5B, etc. were found.")
+        else:
+            logo_bytes = logo_file.getvalue() if logo_file is not None else None
 
-        st.subheader("Class Selection")
-
-        selected_grade = st.selectbox(
-            "Select Class",
-            [3, 4, 5, 6, 7, 8],
-            index=1
-        )
-
-        division = st.text_input(
-            "Division",
-            placeholder="A"
-        )
-
-        class_label = (
-            f"{selected_grade}{division.strip().upper()}"
-            if division.strip()
-            else str(selected_grade)
-        )
-
-        # SAME MARKING SYSTEM FOR ALL GRADES
-
-        max_mark = 50
-        pass_mark = 17
-
-        # COLUMN DETECTION
-
-        st.subheader("Select Excel Columns")
-
-        def default_idx(terms, excluded=None):
-
-            excluded = excluded or []
-
-            for i, col in enumerate(columns):
-
-                name = clean_name(col).lower()
-
-                if i in excluded:
-                    continue
-
-                if any(term in name for term in terms):
-                    return i
-
-            return 0
-
-        student_default = default_idx(
-            ["student name", "name"]
-        )
-
-        admission_default = default_idx(
-            ["admission no", "admission", "fgs id"]
-        )
-
-        lang_candidates = [
-            i for i, c in enumerate(columns)
-            if "second language" in clean_name(c).lower()
-        ]
-
-        lang_name_default = (
-            lang_candidates[0]
-            if len(lang_candidates) >= 2
-            else default_idx(["second language", "language"])
-        )
-
-        lang_marks_default = (
-            lang_candidates[1]
-            if len(lang_candidates) >= 2
-            else default_idx(
-                ["language marks", "second language"],
-                [lang_name_default]
-            )
-        )
-
-        english_default = default_idx(["english"])
-        maths_default = default_idx(["mathematics", "maths"])
-        science_default = default_idx(["science"])
-
-        if selected_grade != 3:
-            social_default = default_idx(
-                ["indian social", "social studies"]
+            st.success(
+                f"Found {len(class_sheets)} class sheet(s): "
+                + ", ".join(class_sheets)
             )
 
-        c1, c2, c3 = st.columns(3)
+            if st.button("Generate All Class Report Cards", type="primary",
+                         use_container_width=True):
+                generated = {}
+                errors = []
 
-        with c1:
+                progress = st.progress(0)
+                status = st.empty()
 
-            student_col = st.selectbox(
-                "Student Name",
-                range(len(columns)),
-                index=student_default,
-                format_func=lambda i: col_labels[i]
-            )
+                for index, class_name in enumerate(class_sheets):
+                    try:
+                        students, _ = read_class_students(marks_bytes, class_name)
+                        if not students:
+                            errors.append(f"{class_name}: no student records found")
+                            continue
 
-            admission_col = st.selectbox(
-                "Admission No.",
-                range(len(columns)),
-                index=admission_default,
-                format_func=lambda i: col_labels[i]
-            )
+                        teacher_name = teacher_map.get(normalise_class(class_name), "")
+                        if not teacher_name:
+                            errors.append(
+                                f"{class_name}: teacher name not found in Teacher.xlsx"
+                            )
 
-        with c2:
+                        pdf_bytes = generate_class_pdf(
+                            class_name=class_name,
+                            students=students,
+                            teacher_name=teacher_name,
+                            principal_name=principal_name,
+                            exam_title=exam_title,
+                            logo_bytes=logo_bytes
+                        )
+                        generated[f"{class_name}.pdf"] = pdf_bytes
+                        status.write(
+                            f"Generated {class_name}.pdf ({len(students)} student report(s))"
+                        )
+                    except Exception as exc:
+                        errors.append(f"{class_name}: {exc}")
 
-            language_col = st.selectbox(
-                "Second Language NAME",
-                range(len(columns)),
-                index=lang_name_default,
-                format_func=lambda i: col_labels[i]
-            )
+                    progress.progress((index + 1) / len(class_sheets))
 
-            language_marks_col = st.selectbox(
-                "Second Language MARKS",
-                range(len(columns)),
-                index=lang_marks_default,
-                format_func=lambda i: col_labels[i]
-            )
+                st.session_state["generated_class_pdfs"] = generated
+                st.session_state["generation_errors"] = errors
 
-        with c3:
+            generated = st.session_state.get("generated_class_pdfs", {})
+            errors = st.session_state.get("generation_errors", [])
 
-            english_col = st.selectbox(
-                "English Marks",
-                range(len(columns)),
-                index=english_default,
-                format_func=lambda i: col_labels[i]
-            )
+            if generated:
+                st.subheader("Download Individual Class PDFs")
+                st.write("Click a class PDF to download only that class.")
+                for filename, pdf_bytes in generated.items():
+                    col1, col2 = st.columns([4, 1])
+                    with col1:
+                        st.write(f"📄 **{filename}**")
+                    with col2:
+                        st.download_button(
+                            label="Download",
+                            data=pdf_bytes,
+                            file_name=filename,
+                            mime="application/pdf",
+                            key=f"download_{filename}",
+                            use_container_width=True
+                        )
 
-            maths_col = st.selectbox(
-                "Mathematics Marks",
-                range(len(columns)),
-                index=maths_default,
-                format_func=lambda i: col_labels[i]
-            )
+            if errors:
+                st.warning("Please review these items:")
+                for error in errors:
+                    st.write(f"- {error}")
 
-            science_col = st.selectbox(
-                "Science Marks",
-                range(len(columns)),
-                index=science_default,
-                format_func=lambda i: col_labels[i]
-            )
+    except Exception as exc:
+        st.error(f"Could not read the uploaded Excel files: {exc}")
 
-            # NO SOCIAL STUDIES SELECTOR FOR GRADE 3
+elif marks_file is not None or teacher_file is not None:
+    st.warning("Please upload both the Student Marks Excel workbook and Teacher.xlsx.")
 
-            if selected_grade != 3:
-
-                social_col = st.selectbox(
-                    "Indian Social Studies Marks",
-                    range(len(columns)),
-                    index=social_default,
-                    format_func=lambda i: col_labels[i]
-                )
-
-        # EXAMINATION DETAILS
-
-        st.subheader("Examination Details")
-
-        exam_title = st.text_input(
-            "Examination Title",
-            value="PERIODIC TEST 2 (2026-2027)"
-        )
-
-        school_name = st.text_input(
-            "School Name",
-            value="FUTURE GATE INDIAN PRIVATE SCHOOL"
-        )
-
-        teacher_name = st.text_input(
-            "Class Teacher Name",
-            value=""
-        )
-
-        principal_name = st.text_input(
-            "Principal Name",
-            value="MOHAMMED AMEEN"
-        )
-
-        # COLUMN MAPPING
-
-        mapping = {
-            "student_name": student_col,
-            "admission": admission_col,
-            "language_name": language_col,
-            "language_marks": language_marks_col,
-            "english": english_col,
-            "mathematics": maths_col,
-            "science": science_col
-        }
-
-        if selected_grade != 3:
-            mapping["social_studies"] = social_col
-
-        valid_df = raw_df[
-            raw_df.iloc[:, student_col].notna()
-        ].copy()
-
-        # CLASS ANALYSIS
-
-        st.subheader("Automatic Class Analysis")
-
-        a, b, c = st.columns(3)
-
-        a.metric(
-            "Total Students",
-            len(valid_df)
-        )
-
-        b.metric(
-            "Maximum Mark",
-            max_mark
-        )
-
-        c.metric(
-            "Minimum Pass Mark",
-            pass_mark
-        )
-
-        st.write(f"**Selected Class:** {class_label}")
-
-        st.write(f"**Examination:** {exam_title}")
-
-        st.caption(
-            "Blank marks will remain blank. "
-            "Students with missing marks will be labelled INCOMPLETE."
-        )
-
-        # MARKS VALIDATION
-
-        marks_cols = [
-            english_col,
-            language_marks_col,
-            maths_col,
-            science_col
-        ]
-
-        if selected_grade != 3:
-            marks_cols.append(social_col)
-
-        issues = []
-
-        for col_idx in marks_cols:
-
-            numeric = pd.to_numeric(
-                valid_df.iloc[:, col_idx],
-                errors="coerce"
-            )
-
-            if (numeric.dropna() > max_mark).any():
-
-                issues.append(
-                    f"Marks in {columns[col_idx]} exceed {max_mark}."
-                )
-
-            if (numeric.dropna() < 0).any():
-
-                issues.append(
-                    f"Negative marks found in {columns[col_idx]}."
-                )
-
-        for issue in issues:
-            st.warning(issue)
-
-        # GENERATE REPORT CARDS
-
-        if st.button(
-            "GENERATE ALL STUDENT REPORT CARDS",
-            type="primary",
-            disabled=bool(issues)
-        ):
-
-            required_columns = [
-                mapping["student_name"],
-                mapping["admission"],
-                mapping["language_name"],
-                mapping["language_marks"],
-                mapping["english"],
-                mapping["mathematics"],
-                mapping["science"]
-            ]
-
-            if selected_grade != 3:
-                required_columns.append(
-                    mapping["social_studies"]
-                )
-
-            if len(set(required_columns)) != len(required_columns):
-
-                st.error(
-                    "Please select the correct separate Excel columns."
-                )
-
-            else:
-
-                pdf_bytes = make_pdf(
-                    valid_df,
-                    mapping,
-                    class_label,
-                    max_mark,
-                    pass_mark,
-                    exam_title,
-                    school_name,
-                    teacher_name,
-                    principal_name,
-                    selected_grade
-                )
-
-                filename = re.sub(
-                    r"[^A-Za-z0-9_-]+",
-                    "_",
-                    class_label
-                )
-
-                st.success(
-                    f"Successfully generated report cards "
-                    f"for {len(valid_df)} students."
-                )
-
-                st.download_button(
-                    "DOWNLOAD ALL REPORT CARDS PDF",
-                    data=pdf_bytes,
-                    file_name=f"Report_Cards_{filename}.pdf",
-                    mime="application/pdf"
-                )
-
-    except Exception as e:
-
-        st.error(
-            f"Unable to process Excel file: {e}"
-        )
-
-else:
-
-    st.markdown("### Upload Instructions")
-
-    st.write("1. Upload the class Excel file.")
-    st.write("2. Select the worksheet.")
-    st.write("3. Select the class and division.")
-    st.write("4. Confirm the Excel columns.")
-    st.write("5. Enter examination and signature details.")
-    st.write("6. Generate and download all report cards.")
+st.divider()
+st.caption(
+    "Note: This version follows the column positions visible in the supplied screenshots. "
+    "Because the latest complete student workbook has not been uploaded, test it with a copy "
+    "of the workbook before using the PDFs for final printing."
+)
