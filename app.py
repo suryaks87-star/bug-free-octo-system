@@ -183,39 +183,47 @@ def make_logo(uploaded_logo):
 def create_student_pdf_page(story, student, class_name, teacher_name,
                             principal_name, exam_title, logo_bytes=None):
     styles = getSampleStyleSheet()
+
     title_style = ParagraphStyle(
         "ReportTitle", parent=styles["Title"], fontName="Helvetica-Bold",
-        fontSize=16, leading=19, alignment=TA_CENTER, spaceAfter=3
+        fontSize=15, leading=18, alignment=TA_CENTER, spaceAfter=3
     )
-    subtitle_style = ParagraphStyle(
-        "Subtitle", parent=styles["Normal"], fontName="Helvetica-Bold",
-        fontSize=11, leading=14, alignment=TA_CENTER
+    school_style = ParagraphStyle(
+        "SchoolName", parent=styles["Normal"], fontName="Helvetica-Bold",
+        fontSize=12, leading=15, alignment=TA_CENTER
     )
     normal = ParagraphStyle(
         "SmallNormal", parent=styles["Normal"], fontName="Helvetica",
         fontSize=9, leading=12
     )
-    section = ParagraphStyle(
-        "Section", parent=styles["Normal"], fontName="Helvetica-Bold",
-        fontSize=10, leading=13
+    table_header = ParagraphStyle(
+        "TableHeader", parent=normal, fontName="Helvetica-Bold",
+        alignment=TA_CENTER
+    )
+    footer_style = ParagraphStyle(
+        "Footer", parent=normal, alignment=TA_CENTER,
+        textColor=colors.black, fontSize=8
     )
 
-    # Header: optional logo on the left, title centered.
-    logo = None
+    # Keep the school logo at the top-left and the examination heading centred.
+    logo = ""
     if logo_bytes:
         try:
-            logo = RLImage(io.BytesIO(logo_bytes), width=25 * mm,
-                           height=19 * mm, kind="proportional")
+            logo = RLImage(
+                io.BytesIO(logo_bytes), width=25 * mm,
+                height=20 * mm, kind="proportional"
+            )
         except Exception:
             logo = ""
 
     heading = [
-        Paragraph("FUTURE GATE", title_style),
-        Paragraph(exam_title, subtitle_style),
-        Paragraph("STUDENT REPORT CARD", subtitle_style),
+        Paragraph("FUTURE GATE INDIAN SCHOOL", school_style),
+        Paragraph(
+            "PERIODIC TEST 2 (2026-2027)<br/>STATEMENT OF MARKS",
+            title_style
+        ),
     ]
-    header_data = [[logo or "", heading]]
-    header = Table(header_data, colWidths=[31 * mm, 145 * mm])
+    header = Table([[logo, heading]], colWidths=[31 * mm, 145 * mm])
     header.setStyle(TableStyle([
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
         ("ALIGN", (1, 0), (1, 0), "CENTER"),
@@ -227,63 +235,74 @@ def create_student_pdf_page(story, student, class_name, teacher_name,
     story.append(header)
     story.append(Spacer(1, 7 * mm))
 
+    # Student details: no SI No. and no class-teacher name in this section.
+    # Admission Number is displayed as FGS ID, matching the earlier format.
     student_info = [
-        [Paragraph("<b>Class</b>", normal), Paragraph(clean_text(class_name), normal),
-         Paragraph("<b>SI No.</b>", normal), Paragraph(student["si_no"], normal)],
-        [Paragraph("<b>Student Name</b>", normal),
-         Paragraph(student["student_name"], normal),
-         Paragraph("<b>Admission No.</b>", normal),
-         Paragraph(student["admission_no"], normal)],
-        [Paragraph("<b>Second Language</b>", normal),
-         Paragraph(student["second_language"], normal),
-         Paragraph("<b>Class Teacher</b>", normal),
-         Paragraph(teacher_name or "—", normal)],
+        [
+            Paragraph("<b>Student Name</b>", normal),
+            Paragraph(student["student_name"], normal),
+        ],
+        [
+            Paragraph("<b>FGS ID</b>", normal),
+            Paragraph(student["admission_no"], normal),
+        ],
+        [
+            Paragraph("<b>Grade &amp; Division</b>", normal),
+            Paragraph(clean_text(class_name), normal),
+        ],
     ]
-    info_table = Table(student_info, colWidths=[31*mm, 61*mm, 31*mm, 53*mm])
+    info_table = Table(student_info, colWidths=[43 * mm, 133 * mm])
     info_table.setStyle(TableStyle([
         ("GRID", (0, 0), (-1, -1), 0.5, colors.black),
         ("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#EAF0F7")),
-        ("BACKGROUND", (2, 0), (2, -1), colors.HexColor("#EAF0F7")),
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        ("LEFTPADDING", (0, 0), (-1, -1), 6),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+        ("LEFTPADDING", (0, 0), (-1, -1), 7),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 7),
         ("TOPPADDING", (0, 0), (-1, -1), 7),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
     ]))
     story.append(info_table)
     story.append(Spacer(1, 8 * mm))
 
-    marks_data = [
-        [Paragraph("<b>SUBJECT</b>", normal),
-         Paragraph("<b>MARKS OBTAINED</b>", normal),
-         Paragraph("<b>MAXIMUM MARKS</b>", normal),
-         Paragraph("<b>RESULT</b>", normal)]
-    ]
+    # Use each student's actual second-language name as the subject heading.
+    marks_data = [[
+        Paragraph("<b>SUBJECT</b>", table_header),
+        Paragraph("<b>MARKS OBTAINED</b>", table_header),
+        Paragraph("<b>MAXIMUM MARKS</b>", table_header),
+        Paragraph("<b>MINIMUM PASS MARK</b>", table_header),
+    ]]
 
     total_obtained = 0.0
     all_numeric = True
-    any_subject = False
+    any_numeric = False
 
     for subject, raw_mark in student["marks"]:
+        shown_subject = (
+            student["second_language"]
+            if subject.strip().lower() == "second language"
+               and student["second_language"]
+            else subject
+        )
         mark = numeric_mark(raw_mark)
+        shown_mark = display_mark(raw_mark)
+
         if mark is None:
             all_numeric = False
-            result = "AB" if clean_text(raw_mark).upper() in {"AB", "A"} else "—"
-            shown = display_mark(raw_mark)
         else:
-            any_subject = True
+            any_numeric = True
             total_obtained += float(mark)
-            result = "PASS" if mark >= PASS_MARK else "NEEDS IMPROVEMENT"
-            shown = display_mark(raw_mark)
 
         marks_data.append([
-            Paragraph(subject, normal),
-            Paragraph(shown, normal),
+            Paragraph(shown_subject, normal),
+            Paragraph(shown_mark, normal),
             Paragraph(str(MAX_MARK), normal),
-            Paragraph(result, normal),
+            Paragraph(str(PASS_MARK), normal),
         ])
 
-    marks_table = Table(marks_data, colWidths=[75*mm, 32*mm, 32*mm, 37*mm])
+    marks_table = Table(
+        marks_data,
+        colWidths=[66 * mm, 34 * mm, 38 * mm, 38 * mm]
+    )
     marks_table.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#DCE6F1")),
         ("GRID", (0, 0), (-1, -1), 0.6, colors.black),
@@ -300,46 +319,49 @@ def create_student_pdf_page(story, student, class_name, teacher_name,
 
     subject_count = len(student["marks"])
     total_max = subject_count * MAX_MARK
-    total_display = display_mark(total_obtained) if any_subject else "—"
+    total_display = display_mark(total_obtained) if any_numeric else "—"
     percentage = (total_obtained / total_max * 100) if total_max else 0
 
-    summary_data = [
-        [Paragraph("<b>Total Marks</b>", normal),
-         Paragraph(f"{total_display} / {total_max}", normal),
-         Paragraph("<b>Percentage</b>", normal),
-         Paragraph(f"{percentage:.1f}%" if any_subject else "—", normal)],
-    ]
-    summary = Table(summary_data, colWidths=[31*mm, 61*mm, 31*mm, 53*mm])
+    summary_data = [[
+        Paragraph("<b>TOTAL MARKS</b>", normal),
+        Paragraph(f"{total_display} / {total_max}", normal),
+        Paragraph("<b>PERCENTAGE</b>", normal),
+        Paragraph(f"{percentage:.1f}%" if any_numeric else "—", normal),
+    ]]
+    summary = Table(
+        summary_data,
+        colWidths=[34 * mm, 54 * mm, 34 * mm, 54 * mm]
+    )
     summary.setStyle(TableStyle([
         ("GRID", (0, 0), (-1, -1), 0.5, colors.black),
         ("BACKGROUND", (0, 0), (0, 0), colors.HexColor("#EAF0F7")),
         ("BACKGROUND", (2, 0), (2, 0), colors.HexColor("#EAF0F7")),
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("ALIGN", (1, 0), (-1, -1), "CENTER"),
         ("LEFTPADDING", (0, 0), (-1, -1), 6),
         ("TOPPADDING", (0, 0), (-1, -1), 8),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
     ]))
     story.append(summary)
-    story.append(Spacer(1, 5 * mm))
 
-    if any_subject and all_numeric:
-        overall_result = "PASS" if all(
-            numeric_mark(mark) is not None and numeric_mark(mark) >= PASS_MARK
-            for _, mark in student["marks"]
-        ) else "NEEDS IMPROVEMENT"
-    else:
-        overall_result = "MARKS INCOMPLETE"
-    story.append(Paragraph(f"<b>Overall Result:</b> {overall_result}", section))
-    story.append(Spacer(1, 25 * mm))
-
+    # Signature names appear only at the bottom of the report card.
+    story.append(Spacer(1, 30 * mm))
     signature_data = [
         ["", ""],
-        [Paragraph("<b>CLASS TEACHER</b>", normal),
-         Paragraph("<b>PRINCIPAL</b>", normal)],
-        [Paragraph(teacher_name or "", normal),
-         Paragraph(principal_name or "PRINCIPAL", normal)],
+        [
+            Paragraph("<b>CLASS TEACHER</b>", normal),
+            Paragraph("<b>PRINCIPAL</b>", normal),
+        ],
+        [
+            Paragraph(teacher_name or "", normal),
+            Paragraph("MOHAMMED AMEEN", normal),
+        ],
     ]
-    signatures = Table(signature_data, colWidths=[88*mm, 88*mm], rowHeights=[8*mm, 6*mm, 6*mm])
+    signatures = Table(
+        signature_data,
+        colWidths=[88 * mm, 88 * mm],
+        rowHeights=[8 * mm, 7 * mm, 7 * mm]
+    )
     signatures.setStyle(TableStyle([
         ("ALIGN", (0, 0), (-1, -1), "CENTER"),
         ("VALIGN", (0, 0), (-1, -1), "BOTTOM"),
@@ -347,11 +369,10 @@ def create_student_pdf_page(story, student, class_name, teacher_name,
         ("LINEABOVE", (1, 1), (1, 1), 0.7, colors.black),
     ]))
     story.append(signatures)
-    story.append(Spacer(1, 5 * mm))
+    story.append(Spacer(1, 7 * mm))
     story.append(Paragraph(
-        "Future Gate | Student Report Card",
-        ParagraphStyle("Footer", parent=normal, alignment=TA_CENTER,
-                       textColor=colors.grey, fontSize=8)
+        "FUTURE GATE INDIAN SCHOOL | PERIODIC TEST 2 (2026-2027) | STATEMENT OF MARKS",
+        footer_style
     ))
 
 
@@ -384,8 +405,10 @@ st.caption("Upload the student marks workbook and Teacher.xlsx. The app creates 
 
 with st.sidebar:
     st.header("Report Card Settings")
-    exam_title = st.text_input("Examination / Term Title", value="TERM REPORT")
-    principal_name = st.text_input("Principal Name", value="PRINCIPAL")
+    exam_title = "PERIODIC TEST 2 (2026-2027) STATEMENT OF MARKS"
+    principal_name = "MOHAMMED AMEEN"
+    st.write("**Heading:** PERIODIC TEST 2 (2026-2027) STATEMENT OF MARKS")
+    st.write("**Principal:** MOHAMMED AMEEN")
     logo_file = st.file_uploader(
         "Upload Future Gate Logo (optional)",
         type=["png", "jpg", "jpeg"],
