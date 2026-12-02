@@ -12,13 +12,18 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.platypus import (
-    SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle,
-    Image as RLImage, PageBreak
+    SimpleDocTemplate,
+    Paragraph,
+    Spacer,
+    Table,
+    TableStyle,
+    Image as RLImage,
+    PageBreak
 )
 
-# ------------------------------------------------------------
+# ============================================================
 # FUTURE GATE - STUDENT REPORT CARD GENERATOR
-# ------------------------------------------------------------
+# ============================================================
 
 st.set_page_config(
     page_title="Future Gate - Student Report Card Generator",
@@ -26,12 +31,24 @@ st.set_page_config(
     layout="wide"
 )
 
+PASS_MARK = 17
+MAX_MARK = 50
+
+EXAM_TITLE = "PERIODIC TEST 2 (2026-2027) STATEMENT OF MARKS"
+PRINCIPAL_NAME = "MOHAMMED AMEEN"
+
+# Grade 3: English, Second Language, Mathematics, Science
+# Excel columns M, N, O, P
+
 SUBJECTS_G3 = [
     ("English", 12),
     ("Second Language", 13),
     ("Mathematics", 14),
     ("Science", 15),
 ]
+
+# Grades 4-8: Five subjects
+# Excel columns O, P, Q, R, S
 
 SUBJECTS_G4_8 = [
     ("English", 14),
@@ -41,41 +58,29 @@ SUBJECTS_G4_8 = [
     ("Indian Social Studies", 18),
 ]
 
-PASS_MARK = 17
-MAX_MARK = 50
 
-EXAM_TITLE = "PERIODIC TEST 2 (2026-2027) STATEMENT OF MARKS"
-PRINCIPAL_NAME = "MOHAMMED AMEEN"
-
-
-# ------------------------------------------------------------
-# LOGO LOADING
-# ------------------------------------------------------------
+# ============================================================
+# LOGO LOADING FROM GITHUB
+# ============================================================
 
 BASE_DIR = Path(__file__).resolve().parent
-LOGO_FILENAME = "future_gate_logo.png"
-
-LOGO_PATHS = [
-    BASE_DIR / LOGO_FILENAME,
-    Path.cwd() / LOGO_FILENAME,
-]
+LOGO_PATH = BASE_DIR / "future_gate_logo.png"
 
 logo_bytes = None
 
-for logo_path in LOGO_PATHS:
-    if logo_path.is_file():
-        try:
-            logo_bytes = logo_path.read_bytes()
-            break
-        except Exception:
-            pass
+if LOGO_PATH.is_file():
+    try:
+        logo_bytes = LOGO_PATH.read_bytes()
+    except Exception:
+        logo_bytes = None
 
 
-# ------------------------------------------------------------
+# ============================================================
 # GENERAL FUNCTIONS
-# ------------------------------------------------------------
+# ============================================================
 
 def clean_text(value):
+
     if value is None:
         return ""
 
@@ -86,13 +91,76 @@ def clean_text(value):
 
 
 def class_grade(class_name):
+
     match = re.match(r"\s*(\d+)", str(class_name))
+
     return int(match.group(1)) if match else None
 
 
 def normalise_class(value):
+
     return clean_text(value).replace(" ", "").upper()
 
+
+def numeric_mark(value):
+
+    if value is None:
+        return None
+
+    if isinstance(value, str):
+
+        value = value.strip()
+
+        if not value or value.upper() in {
+            "AB", "A", "-", "NA", "N/A"
+        }:
+            return None
+
+        value = value.replace(",", "")
+
+    try:
+
+        number = float(value)
+
+        return int(number) if number.is_integer() else number
+
+    except (TypeError, ValueError):
+
+        return None
+
+
+def display_mark(value):
+
+    if value is None:
+        return "—"
+
+    if isinstance(value, str):
+
+        if not value.strip():
+            return "—"
+
+        if value.strip().upper() in {"AB", "A"}:
+            return value.strip().upper()
+
+    mark = numeric_mark(value)
+
+    if mark is not None:
+        return str(mark)
+
+    return clean_text(value) or "—"
+
+
+def cell_value(row, column):
+
+    try:
+        return row.iloc[column]
+    except Exception:
+        return None
+
+
+# ============================================================
+# READ TEACHER NAMES
+# ============================================================
 
 def load_teacher_map(uploaded_file):
 
@@ -128,62 +196,9 @@ def load_teacher_map(uploaded_file):
     return teacher_map
 
 
-def cell_value(row, zero_based_col):
-    try:
-        return row.iloc[zero_based_col]
-    except Exception:
-        return None
-
-
-def numeric_mark(value):
-
-    if value is None:
-        return None
-
-    if isinstance(value, str):
-
-        value = value.strip()
-
-        if not value or value.upper() in {
-            "AB", "A", "-", "NA", "N/A"
-        }:
-            return None
-
-        value = value.replace(",", "")
-
-    try:
-        number = float(value)
-
-        return int(number) if number.is_integer() else number
-
-    except (TypeError, ValueError):
-        return None
-
-
-def display_mark(value):
-
-    if value is None:
-        return "—"
-
-    if isinstance(value, str):
-
-        if not value.strip():
-            return "—"
-
-        if value.strip().upper() in {"AB", "A"}:
-            return value.strip().upper()
-
-    mark = numeric_mark(value)
-
-    if mark is not None:
-        return str(mark)
-
-    return clean_text(value) or "—"
-
-
-# ------------------------------------------------------------
+# ============================================================
 # READ STUDENT DATA
-# ------------------------------------------------------------
+# ============================================================
 
 def read_class_students(excel_bytes, sheet_name):
 
@@ -221,34 +236,38 @@ def read_class_students(excel_bytes, sheet_name):
 
         marks = []
 
-        for subject, col in subject_columns:
+        for subject, column in subject_columns:
 
-            raw_mark = cell_value(row, col)
+            raw_mark = cell_value(row, column)
 
             marks.append((subject, raw_mark))
 
         students.append({
+
             "si_no": si_no,
+
             "admission_no": admission_no,
+
             "student_name": student_name,
+
             "second_language": second_language,
+
             "marks": marks,
+
         })
 
     return students, subject_columns
 
 
-# ------------------------------------------------------------
-# CREATE STUDENT REPORT CARD
-# ------------------------------------------------------------
+# ============================================================
+# CREATE ONE STUDENT REPORT CARD
+# ============================================================
 
 def create_student_pdf_page(
     story,
     student,
     class_name,
     teacher_name,
-    principal_name,
-    exam_title,
     logo_bytes=None
 ):
 
@@ -297,7 +316,20 @@ def create_student_pdf_page(
     )
 
     # --------------------------------------------------------
-    # SCHOOL LOGO AND HEADING
+    # PRINCIPAL STYLE
+    # Both PRINCIPAL and MOHAMMED AMEEN move right together.
+    # --------------------------------------------------------
+
+    principal_style = ParagraphStyle(
+        "PrincipalStyle",
+        parent=normal,
+        alignment=TA_CENTER,
+        leftIndent=10 * mm
+    )
+
+    # --------------------------------------------------------
+    # LOGO - LARGER SIZE
+    # Original proportions are maintained.
     # --------------------------------------------------------
 
     logo = ""
@@ -308,15 +340,17 @@ def create_student_pdf_page(
 
             logo = RLImage(
                 io.BytesIO(logo_bytes),
-                width=25 * mm,
-                height=20 * mm,
+                width=38 * mm,
+                height=32 * mm,
                 kind="proportional"
             )
 
         except Exception:
+
             logo = ""
 
     heading = [
+
         Paragraph(
             "FUTURE GATE INDIAN SCHOOL",
             school_style
@@ -326,23 +360,32 @@ def create_student_pdf_page(
             "PERIODIC TEST 2 (2026-2027)<br/>STATEMENT OF MARKS",
             title_style
         ),
+
     ]
 
     header = Table(
         [[logo, heading]],
-        colWidths=[31 * mm, 145 * mm]
+        colWidths=[43 * mm, 133 * mm]
     )
 
     header.setStyle(TableStyle([
+
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+
         ("ALIGN", (1, 0), (1, 0), "CENTER"),
+
         ("LEFTPADDING", (0, 0), (-1, -1), 2),
+
         ("RIGHTPADDING", (0, 0), (-1, -1), 2),
+
         ("TOPPADDING", (0, 0), (-1, -1), 2),
+
         ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+
     ]))
 
     story.append(header)
+
     story.append(Spacer(1, 7 * mm))
 
     # --------------------------------------------------------
@@ -374,21 +417,30 @@ def create_student_pdf_page(
     )
 
     info_table.setStyle(TableStyle([
+
         ("GRID", (0, 0), (-1, -1), 0.5, colors.black),
+
         ("BACKGROUND", (0, 0), (0, -1),
          colors.HexColor("#EAF0F7")),
+
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+
         ("LEFTPADDING", (0, 0), (-1, -1), 7),
+
         ("RIGHTPADDING", (0, 0), (-1, -1), 7),
+
         ("TOPPADDING", (0, 0), (-1, -1), 7),
+
         ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
+
     ]))
 
     story.append(info_table)
+
     story.append(Spacer(1, 8 * mm))
 
     # --------------------------------------------------------
-    # SUBJECT MARKS TABLE WITH SERIAL NUMBERS
+    # SUBJECT MARKS TABLE
     # --------------------------------------------------------
 
     marks_data = [[
@@ -406,7 +458,7 @@ def create_student_pdf_page(
     ]]
 
     total_obtained = 0.0
-    all_numeric = True
+
     any_numeric = False
 
     for serial_no, (subject, raw_mark) in enumerate(
@@ -422,17 +474,14 @@ def create_student_pdf_page(
             and student["second_language"]
 
             else subject
+
         )
 
         mark = numeric_mark(raw_mark)
 
         shown_mark = display_mark(raw_mark)
 
-        if mark is None:
-
-            all_numeric = False
-
-        else:
+        if mark is not None:
 
             any_numeric = True
 
@@ -489,10 +538,11 @@ def create_student_pdf_page(
     ]))
 
     story.append(marks_table)
+
     story.append(Spacer(1, 5 * mm))
 
     # --------------------------------------------------------
-    # TOTAL AND PERCENTAGE
+    # TOTAL MARKS AND PERCENTAGE
     # --------------------------------------------------------
 
     subject_count = len(student["marks"])
@@ -567,33 +617,25 @@ def create_student_pdf_page(
     # SIGNATURE SECTION
     # --------------------------------------------------------
 
-    # Existing spacing retained.
     story.append(Spacer(1, 30 * mm))
 
-    principal_style = ParagraphStyle(
-        "PrincipalName",
-        parent=normal,
-        alignment=TA_CENTER,
-        leftIndent=10 * mm
-    )
-
     signature_data = [
-    ["", ""],
-    [
-        Paragraph("<b>CLASS TEACHER</b>", normal),
-        Paragraph("<b>PRINCIPAL</b>", principal_style),
-    ],
-    [
-        Paragraph(teacher_name or "", normal),
-        Paragraph("MOHAMMED AMEEN", principal_style),
-    ],
-]
 
-signatures = Table(
-    signature_data,
-    colWidths=[88 * mm, 88 * mm],
-    rowHeights=[8 * mm, 7 * mm, 7 * mm]
-)
+        ["", ""],
+
+        [
+            Paragraph("<b>CLASS TEACHER</b>", normal),
+
+            Paragraph("<b>PRINCIPAL</b>", principal_style),
+        ],
+
+        [
+            Paragraph(teacher_name or "", normal),
+
+            Paragraph(PRINCIPAL_NAME, principal_style),
+        ],
+
+    ]
 
     signatures = Table(
         signature_data,
@@ -619,6 +661,10 @@ signatures = Table(
 
     story.append(Spacer(1, 7 * mm))
 
+    # --------------------------------------------------------
+    # FOOTER
+    # --------------------------------------------------------
+
     story.append(Paragraph(
 
         "FUTURE GATE INDIAN SCHOOL | PERIODIC TEST 2 (2026-2027) | STATEMENT OF MARKS",
@@ -628,16 +674,14 @@ signatures = Table(
     ))
 
 
-# ------------------------------------------------------------
+# ============================================================
 # GENERATE CLASS PDF
-# ------------------------------------------------------------
+# ============================================================
 
 def generate_class_pdf(
     class_name,
     students,
     teacher_name,
-    principal_name,
-    exam_title,
     logo_bytes
 ):
 
@@ -667,19 +711,15 @@ def generate_class_pdf(
 
         create_student_pdf_page(
 
-            story,
+            story=story,
 
-            student,
+            student=student,
 
-            class_name,
+            class_name=class_name,
 
-            teacher_name,
+            teacher_name=teacher_name,
 
-            principal_name,
-
-            exam_title,
-
-            logo_bytes
+            logo_bytes=logo_bytes
 
         )
 
@@ -694,37 +734,41 @@ def generate_class_pdf(
     return buffer.getvalue()
 
 
-# ------------------------------------------------------------
+# ============================================================
 # STREAMLIT INTERFACE
-# ------------------------------------------------------------
+# ============================================================
 
 st.title("Future Gate – Student Report Card Generator")
 
 st.caption(
-    "Upload the student marks workbook and Teacher.xlsx. "
-    "The app creates one PDF per class."
+    "Upload the student marks workbook and Teacher.xlsx "
+    "to generate class-wise report cards."
 )
 
 with st.sidebar:
 
     st.header("Report Card Settings")
 
-    exam_title = EXAM_TITLE
-
-    principal_name = PRINCIPAL_NAME
-
     st.write(
-        "**Heading:** PERIODIC TEST 2 (2026-2027) STATEMENT OF MARKS"
+        "**Heading:** PERIODIC TEST 2 (2026-2027)"
     )
 
     st.write(
         "**Principal:** MOHAMMED AMEEN"
     )
 
+    st.write(
+        "**Maximum Marks:** 50"
+    )
 
-# ------------------------------------------------------------
+    st.write(
+        "**Pass Mark:** 17"
+    )
+
+
+# ============================================================
 # FILE UPLOADS
-# ------------------------------------------------------------
+# ============================================================
 
 left, right = st.columns(2)
 
@@ -755,16 +799,16 @@ with right:
 
 st.info(
 
-    "Expected format: student data starts on row 3. "
-    "Grade 3 totals are in M:P; Grades 4–8 totals are in O:S. "
-    "Teacher.xlsx uses column 1 for class and column 2 for teacher name."
+    "Student data should start from row 3. "
+    "Grade 3 marks are read from columns M:P. "
+    "Grades 4–8 marks are read from columns O:S."
 
 )
 
 
-# ------------------------------------------------------------
-# PROCESS AND GENERATE REPORTS
-# ------------------------------------------------------------
+# ============================================================
+# PROCESS FILES
+# ============================================================
 
 if marks_file is not None and teacher_file is not None:
 
@@ -794,17 +838,17 @@ if marks_file is not None and teacher_file is not None:
 
         else:
 
-            if logo_bytes is None:
+            if logo_bytes is not None:
 
-                st.error(
-                    f"Logo not found. Please check that "
-                    f"'{LOGO_FILENAME}' is in the same GitHub folder as app.py."
+                st.success(
+                    "Logo loaded successfully: future_gate_logo.png"
                 )
 
             else:
 
-                st.success(
-                    f"Logo loaded successfully: {LOGO_FILENAME}"
+                st.error(
+                    "Logo not found. Please check that "
+                    "future_gate_logo.png is in the same GitHub folder as app.py."
                 )
 
             st.success(
@@ -869,10 +913,6 @@ if marks_file is not None and teacher_file is not None:
 
                             teacher_name=teacher_name,
 
-                            principal_name=principal_name,
-
-                            exam_title=exam_title,
-
                             logo_bytes=logo_bytes
 
                         )
@@ -922,7 +962,7 @@ if marks_file is not None and teacher_file is not None:
                 )
 
                 st.write(
-                    "Click a class PDF to download only that class."
+                    "Click a class PDF to download that class."
                 )
 
                 for filename, pdf_bytes in generated.items():
@@ -978,8 +1018,12 @@ elif marks_file is not None or teacher_file is not None:
     )
 
 
+# ============================================================
+# LOGO REMINDER
+# ============================================================
+
 st.divider()
 
 st.caption(
-    "Logo is loaded automatically from future_gate_logo.png in the app folder."
+    "Logo file required in the same GitHub folder: future_gate_logo.png"
 )
