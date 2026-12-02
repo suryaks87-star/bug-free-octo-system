@@ -182,7 +182,7 @@ def read_class_students(excel_bytes, sheet_name):
 def load_logo_bytes():
     logo_path = os.path.join(
         os.path.dirname(__file__),
-        "future_gate_logo.PNG"
+        "future_gate_logo.png"
     )
 
     try:
