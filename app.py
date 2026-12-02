@@ -418,7 +418,7 @@ def create_student_pdf_page(
     story.append(summary)
 
     # Signature section
-    story.append(Spacer(1, 30 * mm))
+    story.append(Spacer(1, 45 * mm))
 
     signature_data = [
         ["", ""],
