@@ -224,6 +224,7 @@ def read_class_students(excel_bytes, sheet_name):
         admission_no = clean_text(cell_value(row, 1))
         student_name = clean_text(cell_value(row, 2))
         second_language = clean_text(cell_value(row, 3))
+        second_language = str(second_language).strip().capitalize()
 
         if not student_name:
             continue
