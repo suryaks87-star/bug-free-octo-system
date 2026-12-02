@@ -1,6 +1,7 @@
 import io
 import re
 from datetime import date
+from pathlib import Path
 
 import pandas as pd
 import streamlit as st
@@ -449,7 +450,12 @@ if marks_file is not None and teacher_file is not None:
         if not class_sheets:
             st.error("No class worksheets named like 3A, 4A, 5B, etc. were found.")
         else:
-            logo_bytes = logo_file.getvalue() if logo_file is not None else None
+            logo_path = Path(__file__).resolve().parent / "future_gate_logo.PNG"
+            logo_bytes = None
+            if logo_path.exists():
+                logo_bytes = logo_path.read_bytes()
+            else:
+                st.warning("Logo file not found!")
 
             st.success(
                 f"Found {len(class_sheets)} class sheet(s): "
