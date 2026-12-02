@@ -539,7 +539,7 @@ def create_student_pdf_page(
 
     story.append(marks_table)
 
-    story.append(Spacer(1, 5 * mm))
+    story.append(Spacer(1, 15 * mm))
 
     # --------------------------------------------------------
     # TOTAL MARKS AND PERCENTAGE
@@ -659,7 +659,7 @@ def create_student_pdf_page(
 
     story.append(signatures)
 
-    story.append(Spacer(1, 28 * mm))
+    story.append(Spacer(1, 40* mm))
 
     # --------------------------------------------------------
     # FOOTER
