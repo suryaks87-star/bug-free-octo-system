@@ -659,7 +659,7 @@ def create_student_pdf_page(
 
     story.append(signatures)
 
-    story.append(Spacer(1, 7 * mm))
+    story.append(Spacer(1, 28 * mm))
 
     # --------------------------------------------------------
     # FOOTER
