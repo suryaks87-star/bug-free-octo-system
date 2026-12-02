@@ -578,25 +578,22 @@ def create_student_pdf_page(
     )
 
     signature_data = [
+    ["", ""],
+    [
+        Paragraph("<b>CLASS TEACHER</b>", normal),
+        Paragraph("<b>PRINCIPAL</b>", principal_style),
+    ],
+    [
+        Paragraph(teacher_name or "", normal),
+        Paragraph("MOHAMMED AMEEN", principal_style),
+    ],
+]
 
-        ["", ""],
-
-        [
-            Paragraph("<b>CLASS TEACHER</b>", normal),
-
-            Paragraph("<b>PRINCIPAL</b>", normal),
-        ],
-
-        [
-            Paragraph(teacher_name or "", normal),
-
-            Paragraph(
-                PRINCIPAL_NAME,
-                principal_style
-            ),
-        ],
-
-    ]
+signatures = Table(
+    signature_data,
+    colWidths=[88 * mm, 88 * mm],
+    rowHeights=[8 * mm, 7 * mm, 7 * mm]
+)
 
     signatures = Table(
         signature_data,
