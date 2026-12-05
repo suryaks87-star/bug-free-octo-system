@@ -421,7 +421,7 @@ def create_student_pdf_page(
 
         ("BACKGROUND", (0, 0), (0, -1),
          colors.HexColor("#EAF0F7")),
-
+        ("ALIGN", (0, 0), (-1, -1), "CENTER"),
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
 
         ("LEFTPADDING", (0, 0), (-1, -1), 7),
