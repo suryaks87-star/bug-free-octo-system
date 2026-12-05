@@ -306,11 +306,17 @@ def create_student_pdf_page(
         alignment=TA_CENTER
     )
 
-    # Centre-align every cell in the subject marks table.
+    # Centre-align marks and serial numbers; left-align subject names.
     marks_cell_style = ParagraphStyle(
         "MarksCell",
         parent=normal,
         alignment=TA_CENTER
+    )
+
+    subject_cell_style = ParagraphStyle(
+        "SubjectCell",
+        parent=normal,
+        alignment=0  # TA_LEFT
     )
 
     footer_style = ParagraphStyle(
@@ -501,7 +507,7 @@ def create_student_pdf_page(
 
             Paragraph(str(serial_no), marks_cell_style),
 
-            Paragraph(shown_subject, marks_cell_style),
+            Paragraph(shown_subject, subject_cell_style),
 
             Paragraph(shown_mark, marks_cell_style),
 
