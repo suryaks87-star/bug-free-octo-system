@@ -517,28 +517,24 @@ def create_student_pdf_page(
 
     marks_table.setStyle(TableStyle([
 
-        ("BACKGROUND", (0, 0), (-1, 0),
-         colors.HexColor("#DCE6F1")),
+    ("BACKGROUND", (0, 0), (-1, 0),
+     colors.HexColor("#DCE6F1")),
 
-        ("GRID", (0, 0), (-1, -1), 0.6, colors.black),
+    ("GRID", (0, 0), (-1, -1), 0.6, colors.black),
 
-        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+    # Centre align ALL columns and ALL marks
+    ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+    ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
 
-        ("ALIGN", (0, 0), (0, -1), "CENTER"),
+    ("LEFTPADDING", (0, 0), (-1, -1), 5),
+    ("RIGHTPADDING", (0, 0), (-1, -1), 5),
 
-        ("ALIGN", (2, 0), (-1, -1), "CENTER"),
+    ("TOPPADDING", (0, 0), (-1, -1), 8),
+    ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
 
-        ("LEFTPADDING", (0, 0), (-1, -1), 5),
+    ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
 
-        ("RIGHTPADDING", (0, 0), (-1, -1), 5),
-
-        ("TOPPADDING", (0, 0), (-1, -1), 8),
-
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
-
-        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-
-    ]))
+]))
 
     story.append(marks_table)
 
