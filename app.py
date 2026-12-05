@@ -286,7 +286,7 @@ def create_student_pdf_page(
         "SchoolName",
         parent=styles["Normal"],
         fontName="Helvetica-Bold",
-        fontSize=12,
+        fontSize=16,
         leading=15,
         alignment=TA_CENTER
     )
@@ -351,7 +351,7 @@ def create_student_pdf_page(
     heading = [
 
         Paragraph(
-            "FUTURE GATE INDIAN SCHOOL",
+            "FUTURE GATE INDIAN PRIVATE SCHOOL",
             school_style
         ),
 
