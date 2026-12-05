@@ -306,6 +306,13 @@ def create_student_pdf_page(
         alignment=TA_CENTER
     )
 
+    # Centre-align every cell in the subject marks table.
+    marks_cell_style = ParagraphStyle(
+        "MarksCell",
+        parent=normal,
+        alignment=TA_CENTER
+    )
+
     footer_style = ParagraphStyle(
         "Footer",
         parent=normal,
@@ -492,15 +499,15 @@ def create_student_pdf_page(
 
         marks_data.append([
 
-            Paragraph(str(serial_no), normal),
+            Paragraph(str(serial_no), marks_cell_style),
 
-            Paragraph(shown_subject, normal),
+            Paragraph(shown_subject, marks_cell_style),
 
-            Paragraph(shown_mark, normal),
+            Paragraph(shown_mark, marks_cell_style),
 
-            Paragraph(str(MAX_MARK), normal),
+            Paragraph(str(MAX_MARK), marks_cell_style),
 
-            Paragraph(str(PASS_MARK), normal),
+            Paragraph(str(PASS_MARK), marks_cell_style),
 
         ])
 
@@ -517,24 +524,26 @@ def create_student_pdf_page(
 
     marks_table.setStyle(TableStyle([
 
-    ("BACKGROUND", (0, 0), (-1, 0),
-     colors.HexColor("#DCE6F1")),
+        ("BACKGROUND", (0, 0), (-1, 0),
+         colors.HexColor("#DCE6F1")),
 
-    ("GRID", (0, 0), (-1, -1), 0.6, colors.black),
+        ("GRID", (0, 0), (-1, -1), 0.6, colors.black),
 
-    # Centre align ALL columns and ALL marks
-    ("ALIGN", (0, 0), (-1, -1), "CENTER"),
-    ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
 
-    ("LEFTPADDING", (0, 0), (-1, -1), 5),
-    ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+        ("ALIGN", (0, 0), (-1, -1), "CENTER"),
 
-    ("TOPPADDING", (0, 0), (-1, -1), 8),
-    ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
+        ("LEFTPADDING", (0, 0), (-1, -1), 5),
 
-    ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 5),
 
-]))
+        ("TOPPADDING", (0, 0), (-1, -1), 8),
+
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
+
+        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+
+    ]))
 
     story.append(marks_table)
 
