@@ -276,7 +276,7 @@ def create_student_pdf_page(
         "ReportTitle",
         parent=styles["Title"],
         fontName="Helvetica-Bold",
-        fontSize=15,
+        fontSize=14,
         leading=18,
         alignment=TA_CENTER,
         spaceAfter=3
