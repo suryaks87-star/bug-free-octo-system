@@ -43,7 +43,7 @@ SUBJECTS_G3 = [
     ("English", 12),
     ("Second Language", 13),
     ("Mathematics", 14),
-    ("Science", 15),
+    ("EVS", 15),
 ]
 
 # Grades 4-8: Five subjects
